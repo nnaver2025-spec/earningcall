@@ -23,6 +23,7 @@ let latestSymbolQuery = "";
 
 checkStatus();
 initStatsRotator();
+initRecentTickers();
 setInterval(checkStatus, 30000); // 30초마다 상태 및 실시간 방문자 수 갱신
 loadEvents(currentTicker);
 
@@ -129,6 +130,42 @@ function initStatsRotator() {
     currentIndex = (currentIndex + 1) % slides.length;
     slides[currentIndex].classList.add("active");
   }, 5000);
+}
+
+async function initRecentTickers() {
+  const container = document.querySelector("#recent-tickers-list");
+  if (!container) return;
+
+  const renderChips = (tickers) => {
+    container.innerHTML = "";
+    tickers.forEach(ticker => {
+      const chip = document.createElement("span");
+      chip.className = "ticker-chip";
+      chip.textContent = ticker;
+      chip.addEventListener("click", () => {
+        tickerInput.value = ticker;
+        if (typeof tickerForm.requestSubmit === "function") {
+          tickerForm.requestSubmit();
+        } else {
+          tickerForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+        }
+      });
+      container.appendChild(chip);
+    });
+  };
+
+  try {
+    const res = await fetch("/api/recent-tickers");
+    const data = await res.json();
+    if (data && data.ok && data.tickers && data.tickers.length > 0) {
+      renderChips(data.tickers);
+    } else {
+      renderChips(["NVDA", "TSLA", "AAPL", "MSFT", "AMZN"]);
+    }
+  } catch (err) {
+    console.error("Failed to load recent tickers:", err);
+    renderChips(["NVDA", "TSLA", "AAPL", "MSFT", "AMZN"]);
+  }
 }
 
 

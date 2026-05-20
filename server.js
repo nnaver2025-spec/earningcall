@@ -409,6 +409,28 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    if (req.method === "GET" && url.pathname === "/api/recent-tickers") {
+      try {
+        const stmt = db.prepare(`
+          SELECT ticker, MAX(created_at) as last_created 
+          FROM reports 
+          GROUP BY ticker 
+          ORDER BY last_created DESC 
+          LIMIT 5
+        `);
+        const rows = stmt.all();
+        const tickers = rows.map(r => r.ticker).filter(Boolean);
+        
+        // Fallback popular tickers
+        const fallbacks = ["NVDA", "TSLA", "AAPL", "MSFT", "AMZN"];
+        const uniqueTickers = [...new Set([...tickers, ...fallbacks])].slice(0, 5);
+        
+        return json(res, 200, { ok: true, tickers: uniqueTickers });
+      } catch (err) {
+        return json(res, 200, { ok: true, tickers: ["NVDA", "TSLA", "AAPL", "MSFT", "AMZN"] });
+      }
+    }
+
     if (req.method === "GET" && url.pathname === "/api/transcripts") {
       const ticker = normalizeTicker(url.searchParams.get("ticker") || "");
       if (!ticker) return json(res, 400, { error: "Ticker is required" });
@@ -513,7 +535,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Earnings call research app running at http://127.0.0.1:${PORT}`);
+  console.log(`새벽새김 (Saebyeok-Saegim) dev server running at http://127.0.0.1:${PORT}`);
 });
 
 function getActiveLlm() {
