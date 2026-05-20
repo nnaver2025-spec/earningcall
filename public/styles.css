@@ -1404,3 +1404,49 @@ summary {
     width: 100%;
   }
 }
+
+/* 테스터 피드백 플로팅 버튼 스타일 */
+.feedback-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  background: var(--accent);
+  color: #ffffff;
+  padding: 12px 20px;
+  border-radius: 50px;
+  box-shadow: 0 6px 20px rgba(18, 107, 98, 0.25);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 14px;
+  z-index: 1000;
+  transition: all 0.24s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.feedback-fab:hover {
+  transform: translateY(-3px) scale(1.03);
+  background: #147a70;
+  box-shadow: 0 8px 24px rgba(18, 107, 98, 0.35);
+  color: #ffffff;
+}
+
+.feedback-fab:active {
+  transform: translateY(-1px) scale(0.98);
+}
+
+.feedback-icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* 모바일 해상도에서 크기 최적화 */
+@media (max-width: 650px) {
+  .feedback-fab {
+    right: 16px;
+    bottom: 16px;
+    padding: 10px 16px;
+    font-size: 13px;
+  }
+}

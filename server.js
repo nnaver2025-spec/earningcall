@@ -2,12 +2,85 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const PORT = Number(process.env.PORT || 5177);
 const ROOT = process.cwd();
 const PUBLIC_DIR = join(ROOT, "public");
 
 loadDotEnv(join(ROOT, ".env"));
+
+// SQLite 캐시 데이터베이스 초기화
+const db = new DatabaseSync(join(ROOT, "earningcall.db"));
+db.exec(`
+  CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY,
+    ticker TEXT,
+    fiscal_year TEXT,
+    quarter TEXT,
+    report_data TEXT,
+    created_at INTEGER
+  )
+`);
+
+const selectReportStmt = db.prepare("SELECT report_data FROM reports WHERE id = ?");
+const insertReportStmt = db.prepare("INSERT OR REPLACE INTO reports (id, ticker, fiscal_year, quarter, report_data, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+
+function getCachedReport(ticker, fiscalYear, quarter) {
+  try {
+    const id = `${ticker.toUpperCase()}-${String(fiscalYear).toUpperCase()}-${quarter.toUpperCase()}`;
+    const row = selectReportStmt.get(id);
+    if (row !== undefined) {
+      return JSON.parse(row.report_data);
+    }
+  } catch (err) {
+    console.error("Cache lookup error:", err);
+  }
+  return null;
+}
+
+function saveReportToCache(ticker, fiscalYear, quarter, reportData) {
+  try {
+    const id = `${ticker.toUpperCase()}-${String(fiscalYear).toUpperCase()}-${quarter.toUpperCase()}`;
+    insertReportStmt.run(id, ticker.toUpperCase(), String(fiscalYear).toUpperCase(), quarter.toUpperCase(), JSON.stringify(reportData), Date.now());
+  } catch (err) {
+    console.error("Cache save error:", err);
+  }
+}
+
+// IP Rate Limiter
+const ipLimits = new Map();
+const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const RATE_LIMIT_MAX_REQUESTS = 5;
+
+function getClientIp(req) {
+  const xForwardedFor = req.headers["x-forwarded-for"];
+  if (xForwardedFor) {
+    return xForwardedFor.split(",")[0].trim();
+  }
+  return req.socket.remoteAddress || "127.0.0.1";
+}
+
+function isRateLimited(ip) {
+  const now = Date.now();
+  const timestamps = ipLimits.get(ip) || [];
+  const activeTimestamps = timestamps.filter(ts => now - ts < RATE_LIMIT_WINDOW_MS);
+  ipLimits.set(ip, activeTimestamps);
+  
+  if (activeTimestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
+    console.log(`[Rate Limit] Blocked IP: ${ip}, Hits: ${activeTimestamps.length}`);
+    return true;
+  }
+  return false;
+}
+
+function recordRateLimitHit(ip) {
+  const now = Date.now();
+  const timestamps = ipLimits.get(ip) || [];
+  timestamps.push(now);
+  ipLimits.set(ip, timestamps);
+  console.log(`[Rate Limit] Recorded hit for IP: ${ip}, Hits in last hour: ${timestamps.length}`);
+}
 
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4.1-mini";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
@@ -21,6 +94,15 @@ let symbolCache = null;
 let symbolCacheExpiresAt = 0;
 let symbolCachePromise = null;
 const transcriptAvailabilityCache = new Map();
+
+const USER_AGENTS = [
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:123.0) Gecko/20100101 Firefox/123.0",
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Safari/605.1.15",
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36 Edg/121.0.0.0"
+];
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -281,16 +363,41 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/api/analyze-event") {
+      const clientIp = getClientIp(req);
+      const bypassParam = url.searchParams.get("bypass");
+      const adminBypassKey = process.env.ADMIN_BYPASS_KEY || "tester_bypass_key_2026";
+
       const body = await readJson(req);
       const validation = validateAnalyzeEventBody(body);
       if (!validation.ok) return json(res, 400, { error: validation.error });
 
+      const ticker = normalizeTicker(body.ticker);
+      const fiscalYear = String(body.event.fiscalYear);
+      const quarter = String(body.event.quarter);
+
+      // 1. 캐시 조회 (동일 티커, 연도, 분기 리포트가 있으면 즉시 반환)
+      const cached = getCachedReport(ticker, fiscalYear, quarter);
+      if (cached) {
+        console.log(`[Cache Hit] Ticker: ${ticker}, Period: ${fiscalYear} ${quarter}`);
+        return json(res, 200, cached);
+      }
+
+      // 2. 캐시 미스 시 Rate Limit 체크 (어드민 우회 키가 다를 때만 체크)
+      if (bypassParam !== adminBypassKey) {
+        if (isRateLimited(clientIp)) {
+          return json(res, 429, {
+            error: "테스트 단계로, 과도한 API 비용 청구를 방지하기 위해 분석 횟수가 제한되었습니다 (1시간당 최대 5회)."
+          });
+        }
+      }
+
+      // 3. 신규 실적발표 분석 진행 (LLM 호출)
       const transcriptPayload = await getTranscriptText(body.event.sourceUrl);
-      const priorContext = await getPriorQuarterContext(normalizeTicker(body.ticker), body.event);
+      const priorContext = await getPriorQuarterContext(ticker, body.event);
       const analysisInput = {
-        ticker: normalizeTicker(body.ticker),
+        ticker,
         companyName: body.companyName || transcriptPayload.companyName || body.ticker,
-        fiscalYear: String(body.event.fiscalYear),
+        fiscalYear,
         quarter: body.event.quarter,
         callDate: body.event.callDate || transcriptPayload.callDate || "Unknown",
         session: "실적 발표",
@@ -304,8 +411,7 @@ const server = createServer(async (req, res) => {
       };
 
       const analysis = await runAnalysisWithFallback(analysisInput);
-
-      return json(res, 200, {
+      const responseData = {
         report: analysis.report,
         mode: analysis.provider,
         model: analysis.model,
@@ -315,7 +421,17 @@ const server = createServer(async (req, res) => {
           url: analysisInput.sourceUrl,
           transcriptChars: transcriptPayload.transcript.length
         }
-      });
+      };
+
+      // 4. 신규 분석 완료된 리포트를 SQLite DB 캐시에 저장
+      saveReportToCache(ticker, fiscalYear, quarter, responseData);
+
+      // 5. Rate Limit 히트 기록 (캐시 미스 상태에서 실제 LLM 호출에 성공한 경우만 기록)
+      if (bypassParam !== adminBypassKey) {
+        recordRateLimitHit(clientIp);
+      }
+
+      return json(res, 200, responseData);
     }
 
     if (req.method === "GET") {
@@ -1111,14 +1227,32 @@ function normalizeTicker(ticker) {
 }
 
 async function fetchExternalText(url) {
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-      Accept: "text/html,text/plain,application/xhtml+xml,*/*"
+  const ua = USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(15000), // 15초 제한 시간 설정
+      headers: {
+        "User-Agent": ua,
+        Accept: "text/html,text/plain,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7"
+      }
+    });
+    if (!response.ok) {
+      if (response.status === 403 || response.status === 429) {
+        throw new Error(`외부 사이트(StockAnalysis)로부터 요청이 차단되었습니다 (상태 코드: ${response.status}). 잠시 후 다시 시도해 주세요.`);
+      }
+      throw new Error(`외부 페이지 요청 실패 (상태 코드: ${response.status})`);
     }
-  });
-  if (!response.ok) throw new Error(`외부 페이지 요청 실패: ${response.status}`);
-  return response.text();
+    return await response.text();
+  } catch (error) {
+    if (error instanceof Error) {
+      if (error.name === "TimeoutError") {
+        throw new Error("외부 사이트(StockAnalysis) 요청 시간이 초과되었습니다. 네트워크 상태를 확인하거나 잠시 후 다시 시도해 주세요.");
+      }
+      throw error;
+    }
+    throw new Error(String(error));
+  }
 }
 
 function assertAllowedStockAnalysisUrl(sourceUrl) {
