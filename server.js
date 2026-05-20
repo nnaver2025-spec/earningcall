@@ -159,7 +159,17 @@ const reportSchema = {
       type: "array",
       minItems: 3,
       maxItems: 8,
-      items: { type: "string" }
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["metric", "current", "prior", "change"],
+        properties: {
+          metric: { type: "string" },
+          current: { type: "string" },
+          prior: { type: "string" },
+          change: { type: "string" }
+        }
+      }
     },
     guidance: { type: "string" },
     qa_pressure_points: {
@@ -925,6 +935,7 @@ Rules:
 - qa_pressure_points must focus on analyst questions that expose investor concern, not ordinary Q&A summaries.
 - changed_from_prior must compare current wording against the prior quarter context. If prior context is not available, fill 3 items explaining "comparison data is insufficient".
 - next_quarter_watchpoints must be concrete items to check next quarter.
+- kpis must be an array of objects with { metric, current, prior, change }. Each KPI should show the metric name, current quarter value, prior quarter value, and the change (e.g. "+16% YoY"). If prior quarter data is not available, set prior to "N/A" and change to "N/A". Include key financial metrics like revenue, EPS, segment revenues, margins, and other important operating metrics mentioned in the transcript.
 
 Quality score rubric:
 Start at 5.
@@ -1001,9 +1012,9 @@ function buildDemoReport(body) {
       }
     ],
     kpis: [
-      `Transcript 길이 ${body.transcript.length.toLocaleString()}자`,
-      `출처: ${body.sourceUrl}`,
-      "컨센서스 및 주가 반응: 미연결"
+      { metric: "Transcript 길이", current: `${body.transcript.length.toLocaleString()}자`, prior: "N/A", change: "N/A" },
+      { metric: "출처", current: body.sourceUrl, prior: "N/A", change: "N/A" },
+      { metric: "컨센서스 및 주가 반응", current: "미연결", prior: "N/A", change: "N/A" }
     ],
     guidance: "데모 모드입니다. 실제 분석에서는 outlook, expect, guidance, next quarter, demand, margin 관련 발언을 우선 추출합니다.",
     qa_pressure_points: [

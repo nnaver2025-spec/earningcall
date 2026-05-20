@@ -59,6 +59,20 @@ tickerInput.addEventListener("focus", () => {
   if (tickerInput.value.trim()) searchSymbols(tickerInput.value.trim());
 });
 
+// 외부 클릭 시 검색어 자동완성 상자 닫기
+document.addEventListener("click", (event) => {
+  if (!tickerInput.contains(event.target) && !symbolResults.contains(event.target)) {
+    symbolResults.innerHTML = "";
+  }
+});
+
+// ESC 키 입력 시 검색어 자동완성 상자 닫기
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    symbolResults.innerHTML = "";
+  }
+});
+
 refreshButton.addEventListener("click", () => {
   loadEvents(currentTicker);
 });
@@ -269,7 +283,12 @@ async function analyzeEvent(event, button) {
   button.textContent = "분석 중";
   emptyReport.classList.add("hidden");
   output.classList.remove("hidden");
-  output.innerHTML = `<div class="loading-report">Transcript를 가져와 리서치 스키마로 분석 중입니다.</div>`;
+  output.innerHTML = `
+    <div class="loading-report">
+      <div class="loading-spinner"></div>
+      <div class="loading-text">AI가 실시간 어닝콜 데이터를 분석하여 핵심 리포트를 생성하고 있습니다...</div>
+    </div>
+  `;
 
   try {
     const response = await fetch("/api/analyze-event", {
@@ -298,6 +317,16 @@ function renderReportBrief(report, mode, model, source) {
   const guidanceChange = report.guidance_change || { summary: report.guidance || "N/A", direction: "Unknown", evidence: [] };
   const takeaways = buildBriefTakeaways(report, guidanceChange, tone);
 
+  // 2번: 가이던스 및 경영진 톤 헤드라인 강조용 클래스 가공
+  const toneLower = (tone.label || "unknown").toLowerCase();
+  const toneClass = `tone-badge-${toneLower}`;
+  
+  const guidanceLower = (guidanceChange.direction || "unknown").toLowerCase();
+  const guidanceClass = `guidance-badge-${guidanceLower}`;
+  
+  const guidanceIcon = guidanceChange.direction === "상향" || guidanceChange.direction === "Up" ? "📈" : 
+                       guidanceChange.direction === "하향" || guidanceChange.direction === "Down" ? "📉" : "📊";
+
   output.innerHTML = `
     <article class="brief">
       <header class="brief-header">
@@ -307,9 +336,9 @@ function renderReportBrief(report, mode, model, source) {
           <p>${escapeHtml(report.session)} · ${escapeHtml(providerLabel(mode, model))}</p>
         </div>
         <div class="brief-meta">
-          <span class="score-pill ${scoreClass}">${report.quality_score.score}/10</span>
-          <span>${escapeHtml(tone.label)}</span>
-          <span>${escapeHtml(guidanceChange.direction)}</span>
+          <span class="score-pill ${scoreClass}">🎯 ${report.quality_score.score}/10</span>
+          <span class="${toneClass}">🗣 ${escapeHtml(tone.label)}</span>
+          <span class="${guidanceClass}">${guidanceIcon} ${escapeHtml(guidanceChange.direction)}</span>
         </div>
       </header>
 
@@ -348,17 +377,8 @@ function renderReportBrief(report, mode, model, source) {
       </section>
 
       <section class="brief-section">
-        <h4>Operating Readout</h4>
-        <div class="brief-two-col">
-          <div>
-            <h5>Results vs Consensus</h5>
-            ${renderBriefResults(report.earnings_vs_consensus)}
-          </div>
-          <div>
-            <h5>Key KPI</h5>
-            ${renderBriefBullets(report.kpis)}
-          </div>
-        </div>
+        <h4>핵심 KPI 비교</h4>
+        ${renderKpiTable(report.kpis)}
       </section>
 
       <section class="brief-section">
@@ -416,6 +436,45 @@ function renderBriefResults(results) {
       ${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}
     </dl>
     <p class="fine-print">${escapeHtml(safe.note || "")}</p>
+  `;
+}
+
+function renderKpiTable(kpis) {
+  const safeKpis = Array.isArray(kpis) && kpis.length ? kpis : [];
+  if (!safeKpis.length) return `<p>KPI 데이터 없음</p>`;
+
+  // 변동률 뱃지 스타일 결정
+  const changeBadge = (change) => {
+    if (!change || change === "N/A") return `<span class="kpi-change kpi-na">${escapeHtml(change || "N/A")}</span>`;
+    const isPositive = change.includes("+") || (!change.includes("-") && !change.includes("감소") && !change.includes("하락"));
+    const isNegative = change.includes("-") || change.includes("감소") || change.includes("하락");
+    const cls = isNegative ? "kpi-down" : isPositive ? "kpi-up" : "kpi-na";
+    return `<span class="kpi-change ${cls}">${escapeHtml(change)}</span>`;
+  };
+
+  return `
+    <div class="kpi-table-wrap">
+      <table class="kpi-table">
+        <thead>
+          <tr>
+            <th>지표</th>
+            <th>현분기</th>
+            <th>전분기</th>
+            <th>변동</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${safeKpis.map((kpi) => `
+            <tr>
+              <td class="kpi-metric">${escapeHtml(kpi.metric || "N/A")}</td>
+              <td class="kpi-current">${escapeHtml(kpi.current || "N/A")}</td>
+              <td class="kpi-prior">${escapeHtml(kpi.prior || "N/A")}</td>
+              <td>${changeBadge(kpi.change)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
   `;
 }
 
@@ -537,7 +596,11 @@ function renderReportV2(report, mode, model, source) {
         <p>${escapeHtml(guidanceChange.summary)}</p>
         ${renderTextList(guidanceChange.evidence)}
       `)}
-      ${insightCard("핵심 KPI", renderTextList(report.kpis))}
+      ${insightCard("핵심 KPI", `
+        <ul class="bullet-list compact-list">
+          ${report.kpis.map((item) => typeof item === "string" ? `<li>${escapeHtml(item)}</li>` : `<li><strong>${escapeHtml(item.metric)}:</strong> ${escapeHtml(item.current)} (전분기: ${escapeHtml(item.prior)}, ${escapeHtml(item.change)})</li>`).join("")}
+        </ul>
+      `)}
     </section>
 
     ${section("🗣 경영진 핵심 메시지", `<p>${escapeHtml(report.management_message)}</p>`)}
@@ -703,9 +766,9 @@ function renderReport(report, mode, model, source) {
         <li><strong>[주가 반응 원인]</strong> ${escapeHtml(report.stock_reaction.reason)}</li>
       </ul>
     `)}
-    ${section("📝 특이사항 & 핵심 KPI", `
+    ${section("📝 핵심 KPI 비교", `
       <ul class="bullet-list compact-list">
-        ${report.kpis.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+        ${report.kpis.map((item) => typeof item === "string" ? `<li>${escapeHtml(item)}</li>` : `<li><strong>${escapeHtml(item.metric)}:</strong> ${escapeHtml(item.current)} (전분기: ${escapeHtml(item.prior)}, ${escapeHtml(item.change)})</li>`).join("")}
       </ul>
     `)}
     ${section("🚀 가이던스", `<p>${escapeHtml(report.guidance)}</p>`)}
@@ -752,7 +815,7 @@ function section(title, content) {
 
 function toPlainText(report) {
   const surprise = report.surprise_points.map((item) => `- [${item.title}]: ${item.detail}`).join("\n");
-  const kpis = report.kpis.map((item) => `- ${item}`).join("\n");
+  const kpis = report.kpis.map((item) => typeof item === "string" ? `- ${item}` : `- ${item.metric}: ${item.current} (전분기: ${item.prior}, ${item.change})`).join("\n");
   const qa = report.qa.map((item, index) => `Q${index + 1}: ${item.topic}\n- 질문: ${item.question}\n- 답변: ${item.answer}`).join("\n\n");
   return `📊 ${report.ticker} 실적발표 (${report.period})
 세션: ${report.session}
