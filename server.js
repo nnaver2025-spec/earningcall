@@ -10,7 +10,7 @@ const PUBLIC_DIR = join(ROOT, "public");
 
 loadDotEnv(join(ROOT, ".env"));
 
-// SQLite 캐시 데이터베이스 초기화
+// SQLite 캐시 및 방문자 데이터베이스 초기화
 const db = new DatabaseSync(join(ROOT, "earningcall.db"));
 db.exec(`
   CREATE TABLE IF NOT EXISTS reports (
@@ -22,9 +22,66 @@ db.exec(`
     created_at INTEGER
   )
 `);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS visitor_stats (
+    date_str TEXT,
+    ip TEXT,
+    PRIMARY KEY (date_str, ip)
+  )
+`);
 
 const selectReportStmt = db.prepare("SELECT report_data FROM reports WHERE id = ?");
 const insertReportStmt = db.prepare("INSERT OR REPLACE INTO reports (id, ticker, fiscal_year, quarter, report_data, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+
+const insertVisitorStmt = db.prepare("INSERT OR IGNORE INTO visitor_stats (date_str, ip) VALUES (?, ?)");
+const countDailyVisitorsStmt = db.prepare("SELECT COUNT(DISTINCT ip) as count FROM visitor_stats WHERE date_str = ?");
+
+function getLocalDateString() {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function recordVisit(ip) {
+  const dateStr = getLocalDateString();
+  try {
+    insertVisitorStmt.run(dateStr, ip);
+  } catch (err) {
+    console.error("Failed to record visit:", err);
+  }
+}
+
+function getDailyVisitorCount() {
+  const dateStr = getLocalDateString();
+  try {
+    const row = countDailyVisitorsStmt.get(dateStr);
+    return row ? row.count : 0;
+  } catch (err) {
+    console.error("Failed to count daily visitors:", err);
+    return 0;
+  }
+}
+
+// 실시간 접속자 추적 (인메모리 Map)
+const activeUsers = new Map(); // ip -> lastSeenTimestamp
+const ACTIVE_USER_TIMEOUT_MS = 5 * 60 * 1000; // 5분
+
+function recordActiveUser(ip) {
+  activeUsers.set(ip, Date.now());
+}
+
+function getActiveUserCount() {
+  const now = Date.now();
+  for (const [ip, lastSeen] of activeUsers.entries()) {
+    if (now - lastSeen > ACTIVE_USER_TIMEOUT_MS) {
+      activeUsers.delete(ip);
+    }
+  }
+  return activeUsers.size;
+}
+
 
 function getCachedReport(ticker, fiscalYear, quarter) {
   try {
@@ -332,6 +389,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url || "/", `http://${req.headers.host}`);
 
     if (req.method === "GET" && url.pathname === "/api/status") {
+      const clientIp = getClientIp(req);
+      recordActiveUser(clientIp);
+      recordVisit(clientIp);
+
       const llm = getActiveLlm();
       return json(res, 200, {
         ok: true,
@@ -340,7 +401,11 @@ const server = createServer(async (req, res) => {
         openaiConfigured: hasUsableOpenAIKey(),
         geminiConfigured: hasUsableGeminiKey(),
         requestedProvider: process.env.LLM_PROVIDER || "auto",
-        transcriptProvider: "StockAnalysis public pages"
+        transcriptProvider: "StockAnalysis public pages",
+        stats: {
+          activeUsers: getActiveUserCount(),
+          dailyVisitors: getDailyVisitorCount()
+        }
       });
     }
 

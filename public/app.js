@@ -2,6 +2,8 @@ const tickerForm = document.querySelector("#ticker-form");
 const tickerInput = document.querySelector("#ticker-input");
 const symbolResults = document.querySelector("#symbol-results");
 const apiStatus = document.querySelector("#api-status");
+const activeUsersEl = document.querySelector("#active-users");
+const dailyVisitorsEl = document.querySelector("#daily-visitors");
 const companyTitle = document.querySelector("#company-title");
 const eventsState = document.querySelector("#events-state");
 const eventsList = document.querySelector("#events-list");
@@ -20,6 +22,7 @@ let symbolSearchTimer = null;
 let latestSymbolQuery = "";
 
 checkStatus();
+setInterval(checkStatus, 30000); // 30초마다 상태 및 실시간 방문자 수 갱신
 loadEvents(currentTicker);
 
 tickerForm.addEventListener("submit", async (event) => {
@@ -101,6 +104,11 @@ async function checkStatus() {
       apiStatus.textContent = "데모 모드";
     }
     apiStatus.classList.toggle("ready", data.provider !== "demo");
+
+    if (data.stats) {
+      if (activeUsersEl) activeUsersEl.textContent = data.stats.activeUsers;
+      if (dailyVisitorsEl) dailyVisitorsEl.textContent = data.stats.dailyVisitors;
+    }
   } catch {
     apiStatus.textContent = "서버 확인 실패";
   }
