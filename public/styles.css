@@ -1459,27 +1459,41 @@ summary {
   gap: 8px;
 }
 
-.stats-container {
-  display: flex;
+.stats-rotator {
+  position: relative;
+  display: inline-grid;
   align-items: center;
-  gap: 8px;
+  min-height: 34px;
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
+  overflow: hidden;
 }
 
-.stat-pill {
+.stat-slide {
+  grid-area: 1 / 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--panel-soft);
-  border: 1px solid var(--line);
-  color: var(--ink);
-  padding: 6px 12px;
-  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+  color: var(--ink);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1), transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
 }
 
-.stat-pill strong {
+.stat-slide.active {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.stat-slide strong {
   font-weight: 850;
   color: var(--accent);
   margin-left: 2px;
@@ -1505,6 +1519,15 @@ summary {
   background-color: #10b981;
   border-radius: 50%;
   animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+/* 오늘 방문 파란색 원 */
+.blue-dot {
+  width: 8px;
+  height: 8px;
+  background-color: var(--blue);
+  border-radius: 50%;
+  display: inline-block;
 }
 
 @keyframes pulse-ring {

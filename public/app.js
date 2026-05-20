@@ -22,6 +22,7 @@ let symbolSearchTimer = null;
 let latestSymbolQuery = "";
 
 checkStatus();
+initStatsRotator();
 setInterval(checkStatus, 30000); // 30초마다 상태 및 실시간 방문자 수 갱신
 loadEvents(currentTicker);
 
@@ -96,23 +97,40 @@ async function checkStatus() {
   try {
     const response = await fetch("/api/status");
     const data = await response.json();
-    if (data.provider === "gemini") {
-      apiStatus.textContent = `Gemini 연결됨`;
-    } else if (data.provider === "openai") {
-      apiStatus.textContent = `OpenAI 연결됨`;
-    } else {
-      apiStatus.textContent = "데모 모드";
+    if (apiStatus) {
+      if (data.provider === "gemini") {
+        apiStatus.textContent = `Gemini 연결됨`;
+      } else if (data.provider === "openai") {
+        apiStatus.textContent = `OpenAI 연결됨`;
+      } else {
+        apiStatus.textContent = "데모 모드";
+      }
+      apiStatus.classList.toggle("ready", data.provider !== "demo");
     }
-    apiStatus.classList.toggle("ready", data.provider !== "demo");
 
     if (data.stats) {
       if (activeUsersEl) activeUsersEl.textContent = data.stats.activeUsers;
       if (dailyVisitorsEl) dailyVisitorsEl.textContent = data.stats.dailyVisitors;
     }
   } catch {
-    apiStatus.textContent = "서버 확인 실패";
+    if (apiStatus) {
+      apiStatus.textContent = "서버 확인 실패";
+    }
   }
 }
+
+function initStatsRotator() {
+  const slides = document.querySelectorAll(".stat-slide");
+  if (slides.length < 2) return;
+
+  let currentIndex = 0;
+  setInterval(() => {
+    slides[currentIndex].classList.remove("active");
+    currentIndex = (currentIndex + 1) % slides.length;
+    slides[currentIndex].classList.add("active");
+  }, 5000);
+}
+
 
 async function searchSymbols(query) {
   latestSymbolQuery = query;
