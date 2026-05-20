@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Earnings Call Research</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">US Earnings Intelligence</p>
+          <h1>티커나 기업명으로 어닝콜 핵심을 한국어 리포트로</h1>
+        </div>
+        <span id="api-status" class="status-pill">상태 확인 중</span>
+      </header>
+
+      <section class="search-band" aria-label="미국 상장사 검색">
+        <div class="search-copy">
+          <h2>미국 상장사 검색</h2>
+          <p>NASDAQ, NYSE, NYSE American 등 미국 상장 티커를 검색하고 transcript 보유 여부를 확인합니다.</p>
+        </div>
+        <div class="search-stack">
+          <form id="ticker-form" class="ticker-form">
+            <label class="ticker-field">
+              <span>티커 또는 기업명</span>
+              <input id="ticker-input" name="ticker" value="AAPL" autocomplete="off" placeholder="AAPL, NVIDIA, Microsoft" required />
+            </label>
+            <button type="submit" class="primary-button">어닝콜 찾기</button>
+          </form>
+          <div id="symbol-results" class="symbol-results" aria-label="검색 자동완성"></div>
+        </div>
+      </section>
+
+      <section class="main-grid">
+        <aside class="events-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Available Calls</p>
+              <h2 id="company-title">검색 결과</h2>
+            </div>
+            <button type="button" id="refresh-events" class="icon-button" title="다시 불러오기" aria-label="다시 불러오기">↻</button>
+          </div>
+
+          <div class="filter-row">
+            <label>
+              <span>연도</span>
+              <select id="year-filter">
+                <option value="all">전체</option>
+              </select>
+            </label>
+            <label>
+              <span>분기</span>
+              <select id="quarter-filter">
+                <option value="all">전체</option>
+                <option value="Q1">Q1</option>
+                <option value="Q2">Q2</option>
+                <option value="Q3">Q3</option>
+                <option value="Q4">Q4</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="events-state" class="state-box">
+            티커를 검색하면 transcript가 있는 분기별 어닝콜 목록이 여기에 표시됩니다.
+          </div>
+          <div id="events-list" class="events-list"></div>
+        </aside>
+
+        <section class="report-panel" aria-live="polite">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Research Output</p>
+              <h2>어닝콜 분석 리포트</h2>
+            </div>
+            <button type="button" id="copy-report" class="secondary-button">복사</button>
+          </div>
+
+          <div id="empty-report" class="empty-report">
+            <strong>분기를 선택하고 분석을 실행하세요.</strong>
+            <span>경영진 메시지, 서프라이즈 포인트, KPI, 가이던스, Q&A를 같은 형식으로 정리합니다.</span>
+          </div>
+
+          <article id="report-output" class="report-output hidden"></article>
+        </section>
+      </section>
+    </main>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
